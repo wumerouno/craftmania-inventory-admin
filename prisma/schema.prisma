@@ -1,0 +1,206 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URI")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum InventoryCategory {
+  MILLINERY
+  BEADED_JEWELLERY
+  COSTUMES
+  BRIDAL
+  RAW_MATERIAL
+  OTHER
+}
+
+enum InventoryOfferType {
+  BUY
+  HIRE
+  COMMISSION
+  MATERIAL
+}
+
+enum InventoryMovementType {
+  OPENING_BALANCE
+  PURCHASE_RECEIPT
+  SALE
+  CUSTOMER_RETURN
+  RENTAL_CHECKOUT
+  RENTAL_RETURN
+  ADJUSTMENT_INCREASE
+  ADJUSTMENT_DECREASE
+  DAMAGE
+  WRITE_OFF
+  STOCKTAKE_CORRECTION
+}
+
+enum InventoryPaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+enum InventoryOrderStatus {
+  NEW
+  PROCESSING
+  FULFILLED
+  CANCELLED
+}
+
+enum AdminRole {
+  OWNER
+  MANAGER
+  STAFF
+  VIEWER
+}
+
+model AdminUser {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         AdminRole @default(STAFF)
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([role])
+  @@index([active])
+}
+
+model StorefrontCustomer {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  phone        String?
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([active])
+}
+
+model InventoryProduct {
+  id             String                   @id @default(uuid())
+  sku            String                   @unique
+  name           String
+  description    String?
+  category       InventoryCategory        @default(OTHER)
+  offerType      InventoryOfferType       @default(BUY)
+  unitOfMeasure  String                   @default("pcs")
+  price          Decimal                  @db.Decimal(12, 2)
+  costPrice      Decimal?                 @db.Decimal(12, 2)
+  imageUrl       String?
+  imageData      Bytes?
+  imageMimeType  String?
+  imageSizeBytes Int?
+  imageUpdatedAt DateTime?
+  minStockLevel  Int                      @default(5)
+  active         Boolean                  @default(true)
+  balances       InventoryStockBalance[]
+  movements      InventoryStockMovement[]
+  orderItems     InventoryOrderItem[]
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+
+  @@index([category])
+  @@index([offerType])
+  @@index([active])
+}
+
+model InventoryLocation {
+  id        String                   @id @default(uuid())
+  name      String                   @unique
+  code      String                   @unique
+  active    Boolean                  @default(true)
+  balances  InventoryStockBalance[]
+  movements InventoryStockMovement[]
+  createdAt DateTime                 @default(now())
+  updatedAt DateTime                 @updatedAt
+}
+
+model InventoryStockBalance {
+  id         String            @id @default(uuid())
+  productId  String
+  product    InventoryProduct  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  locationId String
+  location   InventoryLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  onHand     Int               @default(0)
+  reserved   Int               @default(0)
+  damaged    Int               @default(0)
+  available  Int               @default(0)
+  updatedAt  DateTime          @updatedAt
+
+  @@unique([productId, locationId])
+  @@index([locationId])
+}
+
+model InventoryStockMovement {
+  id              String                @id @default(uuid())
+  referenceNumber String                @unique
+  productId       String
+  product         InventoryProduct      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  locationId      String
+  location        InventoryLocation     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  movementType    InventoryMovementType
+  change          Int
+  balanceAfter    Int
+  reason          String
+  notes           String?
+  sourceType      String?
+  sourceRecord    String?
+  idempotencyKey  String?               @unique
+  createdBy       String?
+  createdAt       DateTime              @default(now())
+
+  @@index([productId, createdAt])
+  @@index([locationId, createdAt])
+  @@index([movementType])
+}
+
+model InventoryOrder {
+  id                String                 @id @default(uuid())
+  orderNumber       String                 @unique
+  customerName      String
+  customerEmail     String
+  phone             String
+  address           String
+  city              String
+  paymentMethod     String
+  paymentStatus     InventoryPaymentStatus @default(PENDING)
+  orderStatus       InventoryOrderStatus   @default(NEW)
+  totalAmount       Decimal                @db.Decimal(12, 2)
+  paystackReference String?                @unique
+  items             InventoryOrderItem[]
+  stockDeductedAt   DateTime?
+  adminNotifiedAt   DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  @@index([paymentStatus, createdAt])
+  @@index([orderStatus, createdAt])
+  @@index([customerEmail])
+}
+
+model InventoryOrderItem {
+  id                 String           @id @default(uuid())
+  orderId            String
+  order              InventoryOrder   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId          String
+  product            InventoryProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sku                String
+  productName        String
+  quantity           Int
+  priceAtPurchase    Decimal          @db.Decimal(12, 2)
+  selectedVariations Json?
+  createdAt          DateTime         @default(now())
+
+  @@index([orderId])
+  @@index([productId])
+}
